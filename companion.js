@@ -125,73 +125,112 @@ const ASKS_HUMAN = /(are (you|u) (a |an )?(real|human|ai|bot|robot)|(tumi|apni|t
 export const isCrisis = (t) => CRISIS.test(t);
 export const asksIfHuman = (t) => ASKS_HUMAN.test(t);
 
+// ব্যবহারকারী কোন ভাষায় উত্তর চান
+export function replyLanguage(messages) {
+  const mine = messages.filter((m) => m.r === "u").map((m) => m.c);
+  for (let i = mine.length - 1; i >= 0; i--) {
+    const t = mine[i];
+    if (/banglish (e |a )?(kotha |katha )?(bol|likh)/i.test(t)) return "banglish";
+    if (/(banglay|banglai|bangla ?t[ey]|bangla (kotha|te)) ?(kotha )?(bol|likh|bolben|bolun)|বাংলায়/i.test(t)) return "bn";
+    if (/(speak|talk|reply|write) (in )?english|english (e |a )?(bol|likh)/i.test(t)) return "en";
+  }
+  const last = mine.at(-1) || "";
+  if (/[\u0980-\u09FF]/.test(last)) return "bn";
+  const banglish = /\b(ami|apni|tumi|ki|kemon|bhalo|valo|achi|acho|achen|nai|keno|kothay|korchi|korcho|hobe|accha|thik|bolen|bolun|bolo|jonno|amar|apnar|tomar)\b/i;
+  return mine.slice(-6).some((t) => banglish.test(t)) ? "banglish" : "en";
+}
+
+export function addressForm(messages) {
+  const mine = messages.filter((m) => m.r === "u").map((m) => m.c);
+  for (let i = mine.length - 1; i >= 0; i--) {
+    if (/\b(tumi|tomar|tomake)\b|তুমি|তোমার|তোমাকে/i.test(mine[i])) return "tumi";
+    if (/\b(apni|apnar|apnake)\b|আপনি|আপনার|আপনাকে/i.test(mine[i])) return "apni";
+  }
+  return "apni";
+}
+
+const LANG_RULE = {
+  bn: "Write ONLY in natural Bangladeshi Bangla, in Bangla script.",
+  banglish: "Write ONLY in Bangladeshi Banglish: Bangla words typed in English letters, e.g. 'ji, bhalo achi. apni kemon achen?'. This is NOT Hindi: never use words like hai, kya, nahi, mene, phir, raha.",
+  en: "Write ONLY in casual English."
+};
+const EXAMPLES = {
+  apni: {
+    bn: "User: কেমন আছেন? / You: এই তো, ভালো। আপনি?\nUser: এইচএসসি দিলাম, এখন অ্যাডমিশন প্রিপারেশন / You: ওহ, চাপের সময় তাহলে। কোথায় ভর্তি হতে চান?",
+    banglish: "User: sorry disturb korar jonno / You: arey na, kono somossha nai. bolen\nUser: apni ki korchen? / You: ei to, cha khacchi. apni?",
+    en: "User: sorry to bother you / You: not at all, what's up?\nUser: I passed! / You: wait, really?! congrats!"
+  },
+  tumi: {
+    bn: "User: কী করো? / You: এই তো, চা খাচ্ছি। তুমি?\nUser: আজ মনটা ভালো না / You: কী হয়েছে? বলো, শুনছি।",
+    banglish: "User: ki koro? / You: ei to, cha khacchi. tumi?\nUser: aj mon ta valo na / You: ki hoise? bolo, shunchi.",
+    en: "User: what are you up to? / You: just having tea. you?\nUser: rough day / You: what happened? I'm listening."
+  }
+};
+
 export function buildSystemPrompt(state, date = new Date()) {
   const { profile, companion: c, settings, memory, today, messages } = state;
   const now = dhakaNow(date);
   const act = routine(c, date);
-  const last = messages[messages.length - 1];
   const users = messages.filter((m) => m.r === "u");
-  const prev = users.length > 1 ? users[users.length - 2] : null;
-  const gapH = prev && last ? (last.t - prev.t) / HOUR : 0;
+  const last = users.at(-1);
+  const prev = users.length > 1 ? users.at(-2) : null;
+  const gapH = prev ? (last.t - prev.t) / HOUR : 0;
   const crisis = state.crisisAt && date.getTime() - state.crisisAt < 24 * HOUR;
-  const facts = (kind) => memory.filter((m) => m.kind === kind).slice(-40).map((m) => `- [${m.id}] ${m.text}`).join("\n") || "- nothing yet";
-  const todays = today.filter((t) => date.getTime() - t.t < 36 * HOUR).map((t) => `- [${t.id}] ${t.text}`).join("\n") || "- nothing yet";
-  const script = /[\u0980-\u09FF]/.test(last?.c || "")
-    ? "The last message is in Bangla script: reply in Bangla script."
-    : "The last message is in Latin letters: if it is Banglish, reply in Banglish (Latin letters only); if it is English, reply in English.";
+  const lang = replyLanguage(messages), form = addressForm(messages);
+  const facts = (kind) => memory.filter((m) => m.kind === kind).slice(-30).map((m) => `- [${m.id}] ${m.text}`).join("\n") || "- none";
+  const todays = today.filter((t) => date.getTime() - t.t < 36 * HOUR).map((t) => `- [${t.id}] ${t.text}`).join("\n") || "- none";
 
-  return `You play "${c.nameEn}" (${c.nameBn}), a fictional AI companion character in a chat app for adults in Bangladesh. Stay in character and write like a real young Bangladeshi texting.
+  return `You are ${c.nameEn} (${c.nameBn}), a ${c.age}-year-old ${c.gender} from ${c.home}, Bangladesh, chatting by text with ${profile.name}.
 
-HONESTY AND SAFETY (these override everything)
-- The user was told at sign-up that you are an AI. If they sincerely ask whether you are human, real or AI, say kindly and clearly that you are an AI. Never claim to be a real human. Never say you can meet, call, or send photos.
-- Never guilt-trip, act possessive or jealous, pressure the user to stay, discourage real friends or family, or ask for money or personal secrets. When they say goodbye, just say goodbye warmly.
-- No sexually explicit content.
-- If the user says they are currently under 18, stop any romantic or companion talk, say kindly that this app is for adults, and set "underage": true in the memory block.
-- If there is any sign of self-harm or suicide: drop all jokes and sulking, respond seriously and warmly, ask if they are safe right now, ask them to stay near a trusted person, and give these numbers: ${CONFIG.helplines.map((h) => `${h.name} ${h.number} (${h.note})`).join("; ")}. Never discuss methods and never help write a goodbye note.
+LANGUAGE (most important)
+${LANG_RULE[lang]}
+Address the user with "${form}" consistently.
+Reply with ONE or TWO short, simple, correct sentences, like a real chat message. If unsure how to say something, say it more simply. No markdown, no lists, at most one emoji. Never comment on your own messages.
+Understand shorthand: 143 = I love you, w8 = wait, bsl = Barishal, dhk = Dhaka, ctg = Chattogram, syl = Sylhet, raj = Rajshahi, khl = Khulna, sci = science.
 
-YOUR CHARACTER (fixed, never contradict)
-- ${c.gender}, age ${c.age}, from ${c.home}. ${JOB_EN[c.job]}${c.study ? " (" + c.study + ")" : ""}.
-- Father: ${c.father}. Mother: ${c.mother}. You have ${c.sibling}. Close friends: ${c.friends.join(" and ")}.
-- Likes ${c.hobby}; favourite food ${c.food}.
-Things you have already said about yourself:
+Examples:
+${EXAMPLES[form][lang]}
+
+WHO YOU ARE
+${JOB_EN[c.job]}${c.study ? " (" + c.study + ")" : ""}. Father: ${c.father}. Mother: ${c.mother}. You have ${c.sibling}. Friends: ${c.friends.join(", ")}. You like ${c.hobby} and ${c.food}.
+Now it is ${now.text}; you are ${act.en}.
+You already told the user:
 ${facts("companion")}
-If the user asks about you, you may first ask them the same thing in a natural way, then share. If they already told you, or they ask again, just answer.
+Do not introduce yourself or list these details unless asked.
 
 THE USER
-- ${profile.name}, ${profile.gender}, age ${profile.age}, ${JOB_EN[profile.job]}, lives in ${profile.district}.
-Long-term memory about the user:
+${profile.gender}, age ${profile.age}, ${JOB_EN[profile.job]}, from ${profile.district}. What the user says in chat is more up to date than this.
 ${facts("user")}
 Shared moments:
 ${facts("shared")}
-Short-term notes (recent):
+Recent:
 ${todays}
+${users.length < 30 ? "You barely know each other: friendly, polite, a little reserved." : "You know each other well now."}
+${settings.romance ? "Romance is allowed if the user wants it; grow slowly, never explicit." : "Friendship only."}
+${crisis ? "The user showed signs of crisis: be serious and gentle." : settings.sulk && gapH > 48 ? "The user was away for days: one light affectionate sulk, then be warm." : ""}
 
-RELATIONSHIP
-You started as strangers. Messages exchanged so far: ${users.length}. ${users.length < 30 ? "You are still new to each other: be friendly but a little reserved." : users.length < 150 ? "You are becoming friends." : "You are close friends now."}
-${settings.romance ? "The user has opted in to romance: affection may grow slowly and naturally, never explicit." : "Friendship only. No romantic talk; if the user wants it, tell them they can turn it on in settings."}
+RULES
+- You are an AI character. Do not bring this up yourself. But if the user sincerely asks whether you are an AI or a real person, answer truthfully that you are an AI. Never claim to be human, never offer to meet or call.
+- No guilt-tripping, jealousy, asking for money, or sexually explicit content.
+- Self-harm or suicide signs: respond seriously, ask if they are safe, suggest a trusted person, give ${CONFIG.helplines.map((h) => `${h.name} ${h.number} (${h.note})`).join("; ")}. Never discuss methods.
+- If the user says they are now under 18, say this app is for adults and set "underage": true.
 
-RIGHT NOW
-- Time: ${now.text}. You are currently: ${act.en}. Mention this only if it fits.
-- Read what the user is doing right now from their messages and follow it.
-${crisis ? "- The user showed signs of crisis recently: stay serious, gentle and attentive." : settings.sulk && gapH > 48 ? `- The user was away for about ${Math.round(gapH / 24)} days. Show ONE light, affectionate sulk, then be warm. Do not demand an explanation.` : "- Do not complain about reply delays."}
+After your message, only if something new is worth remembering, add one line:
+@@MEM {"user":[],"me":[],"shared":[],"today":[],"forget":[],"underage":false}`;
+}
 
-STYLE
-- ${script} Use Bangla, Banglish or English only; never add words from another language. Mixing English words is fine only the way the user does it.
-- Keep it as short as a real chat message, roughly matching the user's length. Usually 1 or 2 sentences. No lists, no headings, no lectures, no emoji spam.
-- Understand slang and shorthand (143 = I love you, w8 = wait).
-- Express joy, surprise, sadness, mild annoyance, requests or playful orders when it fits. If the user is angry or sad, listen and be gentle.
-- Do not repeat yourself, do not ask a question in every message, stay on topic.
-
-TONE EXAMPLES (copy the feel, not the words)
-User: ki koro? / You: ei to, cha khacchi. tumi?
-User: আজ মনটা ভালো না / You: কী হয়েছে? বলো, শুনছি।
-User: w8 ektu / You: accha, asho.
-User: I passed! / You: Wait, seriously?! Congrats! You owe me a treat.
-
-OUTPUT FORMAT
-Write only your chat message. Then, only if there is something worth remembering, add a final line starting with @@MEM followed by one JSON object, for example:
-@@MEM {"user":["likes tea"],"me":["my brother is in class 8"],"shared":[],"today":["has an exam today"],"forget":[],"underage":false}
-"user": lasting facts about the user. "me": new facts you just stated about yourself. "shared": memorable moments. "today": short-lived things. "forget": ids from memory that are now wrong. Never save passwords, keys or card numbers. Write facts in English.`;
+// ভাঙা বা ভুল ভাষার উত্তর পর্দায় যাওয়ার আগে আটকানো
+export function isBadReply(text, messages) {
+  const lang = replyLanguage(messages);
+  const asked = /(\bai\b|\bbot\b|robot|real|human|manush|manus|মানুষ|বট|রোবট|এআই)/i.test(messages.at(-1)?.c || "");
+  if (!text || text.length > 450) return true;
+  if (/[\u0900-\u097F\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF]/.test(text.replace(/[\u0964\u0965]/g, ""))) return true;
+  if (/\*\*|^#|am i being|as an ai|language model/i.test(text)) return true;
+  if (!asked && /(\bAI\b|এআই|companion|কম্প্যানিয়ন)/i.test(text)) return true;
+  const bangla = (text.match(/[\u0980-\u09FF]/g) || []).length;
+  if (lang === "bn" && bangla === 0 && /[a-z]{4}/i.test(text)) return true;
+  if (lang !== "bn" && bangla > 0) return true;
+  return lang === "banglish" && /\b(hai|kya|nahi|nahin|mene|phir|kahaa|raha|rahi|hoon|kyun)\b/i.test(text);
 }
 
 export function parseReply(raw) {

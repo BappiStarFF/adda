@@ -1,7 +1,7 @@
 import { CONFIG } from "./config.js";
 import * as store from "./store.js";
 import * as ai from "./ai.js";
-import { createCompanion, routine, dhakaNow, phaseOf, buildSystemPrompt, parseReply, applyMemory, isCrisis, asksIfHuman } from "./companion.js";
+import { createCompanion, routine, dhakaNow, phaseOf, buildSystemPrompt, parseReply, applyMemory, isCrisis, isBadReply } from "./companion.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -177,8 +177,18 @@ async function reply() {
     const day = new Date().toISOString().slice(0, 10);
     if (mine.usage.day !== day) mine.usage = { day, count: 0 };
     mine.usage.count++;
-    const { text, mem } = parseReply(await ai.chat({ apiKey: mine.apiKey, model: mine.settings.model, messages }));
-    if (!text) throw new ai.AIError("মডেল ফাঁকা উত্তর দিয়েছে। আবার চেষ্টা করুন।");
+    // ভাঙা উত্তর এলে পরের মডেল দিয়ে আরেকবার চেষ্টা
+    const chosen = mine.settings.model;
+    let list = chosen === "auto" || chosen === "openrouter/free" ? [...CONFIG.autoModels] : [chosen];
+    let text = "", mem = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) mine.usage.count++;
+      ({ text, mem } = parseReply(await ai.chat({ apiKey: mine.apiKey, models: list, messages })));
+      if (!isBadReply(text, mine.messages)) break;
+      text = "";
+      if (list.length > 1) list = [...list.slice(1), list[0]];
+    }
+    if (!text) throw new ai.AIError("ঠিকঠাক উত্তর পাওয়া গেল না। আবার চেষ্টা করুন বা সেটিংস থেকে মডেল বদলান।");
     const message = { r: "a", c: text, t: Date.now() };
     mine.messages.push(message);
     mine.messages = mine.messages.slice(-3000);
@@ -209,7 +219,6 @@ $("#composer").addEventListener("submit", async (e) => {
   $("#send").disabled = true;
   $("#log").append(bubble(message));
   if (isCrisis(text)) { state.crisisAt = Date.now(); showCrisis(); }
-  if (asksIfHuman(text)) addNote("মনে করিয়ে দিই: আপনি একটি AI চরিত্রের সাথে কথা বলছেন, আসল মানুষের সাথে নয়।");
   await persist();
   busy = false;
   await reply();
@@ -222,6 +231,14 @@ $("#input").addEventListener("keydown", (e) => {
 setInterval(() => { if (state && !$("#screen-chat").hidden) header(); }, 60000);
 
 /* ---------- সেটিংস ---------- */
+$("#clear-chat").addEventListener("click", async () => {
+  if (busy || !confirm("সব মেসেজ ও সাম্প্রতিক নোট মুছবেন? স্থায়ী স্মৃতি থাকবে।")) return;
+  state.messages = [];
+  state.today = [];
+  await persist();
+  $("#settings").close();
+  render();
+});
 function renderMemory() {
   const list = $("#memory");
   list.replaceChildren();
@@ -247,10 +264,10 @@ function renderMemory() {
 
 async function renderModels() {
   const select = $("#set-model");
-  const current = state.settings.model;
+  const current = state.settings.model === "openrouter/free" ? "auto" : state.settings.model;
   const fill = (models) => {
-    select.replaceChildren(new Option("যেকোনো ফ্রি মডেল (এলোমেলো)", "openrouter/free"), ...models.map((m) => new Option(m.name, m.id)));
-    if (current !== "openrouter/free" && !models.some((m) => m.id === current)) select.append(new Option(current, current));
+    select.replaceChildren(new Option("স্বয়ংক্রিয় (বাংলার জন্য প্রস্তাবিত)", "auto"), ...models.map((m) => new Option(m.name, m.id)));
+    if (current !== "auto" && !models.some((m) => m.id === current)) select.append(new Option(current, current));
     select.value = current;
   };
   fill([]);

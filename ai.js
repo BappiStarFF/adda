@@ -41,7 +41,7 @@ export async function freeModels() {
 
 export class AIError extends Error {}
 
-export async function chat({ apiKey, model, messages }) {
+export async function chat({ apiKey, models, messages }) {
   let res, data;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 60000);
@@ -50,7 +50,7 @@ export async function chat({ apiKey, model, messages }) {
       method: "POST",
       signal: abort.signal,
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "Adda" },
-      body: JSON.stringify({ model, messages, temperature: 0.9, max_tokens: 1500, reasoning: { exclude: true } })
+      body: JSON.stringify({ models, messages, temperature: 0.6, max_tokens: 1500, reasoning: { exclude: true } })
     });
     data = await res.json().catch(() => ({}));
   } catch {
