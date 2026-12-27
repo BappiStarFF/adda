@@ -1,0 +1,283 @@
+import { CONFIG } from "./config.js";
+import * as store from "./store.js";
+import * as ai from "./ai.js";
+import { createCompanion, routine, dhakaNow, phaseOf, buildSystemPrompt, parseReply, applyMemory, isCrisis, asksIfHuman } from "./companion.js";
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+let session = null, state = null, pendingKey = null, loginError = "", busy = false;
+
+for (const [k, v] of Object.entries(CONFIG.theme)) document.documentElement.style.setProperty(k, v);
+
+function show(name) {
+  for (const s of ["setup", "lock", "connect", "chat"]) $(`#screen-${s}`).hidden = s !== name;
+}
+
+const persist = () => store.save(session, state).catch(() => addNote("এই ডিভাইসে সংরক্ষণ করা গেল না। জায়গা খালি আছে কি দেখুন।"));
+
+/* ---------- শুরু ---------- */
+async function boot() {
+  for (const [value, label] of Object.entries(CONFIG.jobs)) $("select[name=job]").append(new Option(label, value));
+  for (const d of CONFIG.districts) $("select[name=district]").append(new Option(d, d));
+  if (!window.isSecureContext || !crypto.subtle) { document.body.replaceChildren(el("p", "page", "অ্যাপটি নিরাপদ (https) ঠিকানায় খুলুন।")); return; }
+  // একই সময়ে দুই ট্যাবে খোলা থাকলে তথ্য নষ্ট হতে পারে
+  if (navigator.locks) {
+    const free = await new Promise((done) => navigator.locks.request("adda-tab", { ifAvailable: true }, (lock) => { done(Boolean(lock)); return lock ? new Promise(() => {}) : undefined; }));
+    if (!free) { document.body.replaceChildren(el("p", "page", "আড্ডা অন্য ট্যাবে খোলা আছে। ওই ট্যাব ব্যবহার করুন।")); return; }
+  }
+  try { pendingKey = await ai.finishLogin(); }
+  catch { loginError = "যুক্ত করা গেল না। আবার চেষ্টা করুন বা key নিজে বসান।"; }
+  show((await store.exists()) ? "lock" : "setup");
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+async function enter() {
+  navigator.storage?.persist?.().catch(() => {});
+  if (pendingKey) { state.apiKey = pendingKey; pendingKey = null; await persist(); }
+  if (!state.apiKey) { openConnect(); return; }
+  show("chat");
+  render();
+}
+
+$("#setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target, v = Object.fromEntries(new FormData(f));
+  if (v.pin !== v.pin2) { $("#setup-error").textContent = "দুই PIN মিলছে না।"; return; }
+  if (Number(v.age) < 18) { $("#setup-error").textContent = "অ্যাপটি শুধু ১৮ বা তার বেশি বয়সীদের জন্য।"; return; }
+  f.querySelector("button").disabled = true;
+  const profile = { name: v.name.trim(), age: Number(v.age), gender: v.gender, job: v.job, district: v.district };
+  session = await store.newSession(v.pin);
+  state = { profile, companion: createCompanion(profile, v.companionGender), settings: { romance: false, sulk: true, model: CONFIG.defaultModel }, apiKey: "", messages: [], memory: [], today: [], usage: { day: "", count: 0 }, crisisAt: 0, underage: false };
+  await persist();
+  f.reset();
+  f.querySelector("button").disabled = false;
+  await enter();
+});
+
+$("#lock-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target, button = f.querySelector("button");
+  button.disabled = true;
+  $("#lock-error").textContent = "";
+  try {
+    ({ session, state } = await store.unlock(f.pin.value));
+    f.reset();
+    await enter();
+  } catch { $("#lock-error").textContent = "PIN মিলছে না।"; }
+  button.disabled = false;
+});
+
+$("#restore-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    ({ session, state } = await store.restore(await f.file.files[0].text(), f.pin.value));
+    f.reset();
+    await enter();
+  } catch { $("#restore-error").textContent = "ফেরত আনা গেল না। ফাইল ও PIN দেখে আবার চেষ্টা করুন।"; }
+});
+
+async function wipeAll() {
+  if (!confirm("সব চ্যাট, স্মৃতি ও সংযোগ স্থায়ীভাবে মুছে যাবে। মুছবেন?")) return;
+  await store.wipe();
+  location.reload();
+}
+$("#forgot").addEventListener("click", wipeAll);
+$("#wipe").addEventListener("click", wipeAll);
+
+function openConnect() {
+  $("#connect-error").textContent = loginError;
+  $("#connect-back").hidden = !state.apiKey;
+  show("connect");
+}
+$("#connect-back").addEventListener("click", () => { show("chat"); render(); });
+$("#connect").addEventListener("click", () => ai.startLogin());
+$("#key-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  state.apiKey = e.target.key.value.trim();
+  e.target.reset();
+  await persist();
+  await enter();
+});
+
+/* ---------- চ্যাট ---------- */
+const timeLabel = (t) => new Intl.DateTimeFormat("bn-BD", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(t);
+
+function header() {
+  const now = dhakaNow(), c = state.companion;
+  $("#who-name").textContent = c.nameBn;
+  $("#who-activity").textContent = routine(c).bn;
+  $("#sky").dataset.phase = phaseOf(now.hour);
+}
+
+function addNote(text, retry) {
+  const note = el("p", "note", text);
+  if (retry) { const b = el("button", "", "আবার চেষ্টা"); b.addEventListener("click", () => { note.remove(); reply(); }); note.append(" ", b); }
+  $("#log").append(note);
+  note.scrollIntoView({ block: "end" });
+}
+
+function bubble(m) {
+  const b = el("div", `msg ${m.r === "u" ? "mine" : "theirs"}`);
+  b.append(el("p", "", m.c), el("time", "", timeLabel(m.t)));
+  return b;
+}
+
+function showCrisis() {
+  const box = $("#crisis");
+  const active = state.crisisAt && Date.now() - state.crisisAt < 24 * 3600e3;
+  box.hidden = !active;
+  if (!active) return;
+  const card = el("details");
+  card.open = true;
+  card.append(el("summary", "", "সাহায্যের নম্বর"), el("p", "", "আপনি একা নন। বিপদ মনে হলে এখনই কাউকে ফোন করুন, আর কাছের কাউকে পাশে ডাকুন।"));
+  box.replaceChildren(card);
+  for (const h of CONFIG.helplines) {
+    const a = el("a", "", `${h.name}: ${h.number}`);
+    a.href = `tel:${h.number.replace(/-/g, "")}`;
+    const line = el("p");
+    line.append(a, ` (${h.note})`);
+    card.append(line);
+  }
+}
+
+function lockIfUnderage() {
+  const blocked = Boolean(state.underage);
+  $("#input").disabled = blocked;
+  $("#send").disabled = blocked || busy;
+  if (blocked) addNote("এই অ্যাপ শুধু প্রাপ্তবয়স্কদের জন্য, তাই চ্যাট বন্ধ করা হয়েছে। বিশ্বস্ত কোনো বড় মানুষের সাথে কথা বলুন।");
+}
+
+function render() {
+  header();
+  showCrisis();
+  const log = $("#log");
+  log.replaceChildren();
+  if (!state.messages.length) log.append(el("p", "empty", `${state.companion.nameBn} আপনার কাছে এখনো অপরিচিত। একটা "হাই" দিয়ে শুরু করুন।`));
+  for (const m of state.messages.slice(-200)) log.append(bubble(m));
+  log.scrollTop = log.scrollHeight;
+  lockIfUnderage();
+  if (state.messages.at(-1)?.r === "u" && !busy) addNote("শেষ মেসেজের উত্তর আসেনি।", true);
+}
+
+async function reply() {
+  if (busy || state.underage || state.messages.at(-1)?.r !== "u") return;
+  busy = true;
+  $("#send").disabled = true;
+  const typing = el("p", "typing", `${state.companion.nameBn} লিখছে…`);
+  $("#log").append(typing);
+  typing.scrollIntoView({ block: "end" });
+  const mine = state;
+  try {
+    const messages = [
+      { role: "system", content: buildSystemPrompt(mine) },
+      ...mine.messages.slice(-20).map((m) => ({ role: m.r === "u" ? "user" : "assistant", content: m.c }))
+    ];
+    const day = new Date().toISOString().slice(0, 10);
+    if (mine.usage.day !== day) mine.usage = { day, count: 0 };
+    mine.usage.count++;
+    const { text, mem } = parseReply(await ai.chat({ apiKey: mine.apiKey, model: mine.settings.model, messages }));
+    if (!text) throw new ai.AIError("মডেল ফাঁকা উত্তর দিয়েছে। আবার চেষ্টা করুন।");
+    const message = { r: "a", c: text, t: Date.now() };
+    mine.messages.push(message);
+    mine.messages = mine.messages.slice(-3000);
+    applyMemory(mine, mem);
+    typing.remove();
+    $("#log").append(bubble(message));
+    $("#log").lastChild.scrollIntoView({ block: "end" });
+    header();
+    lockIfUnderage();
+  } catch (err) {
+    typing.remove();
+    addNote(err instanceof ai.AIError ? err.message : "কিছু একটা সমস্যা হয়েছে।", true);
+  }
+  busy = false;
+  $("#send").disabled = Boolean(mine.underage);
+  await persist();
+}
+
+$("#composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#input"), text = input.value.trim();
+  if (!text || busy || state.underage) return;
+  input.value = "";
+  $("#log").querySelectorAll(".empty, .note").forEach((n) => n.remove());
+  const message = { r: "u", c: text, t: Date.now() };
+  state.messages.push(message);
+  busy = true; // সংরক্ষণের ফাঁকে যেন দ্বিতীয় মেসেজ না যায়
+  $("#send").disabled = true;
+  $("#log").append(bubble(message));
+  if (isCrisis(text)) { state.crisisAt = Date.now(); showCrisis(); }
+  if (asksIfHuman(text)) addNote("মনে করিয়ে দিই: আপনি একটি AI চরিত্রের সাথে কথা বলছেন, আসল মানুষের সাথে নয়।");
+  await persist();
+  busy = false;
+  await reply();
+});
+
+$("#input").addEventListener("keydown", (e) => {
+  // কম্পিউটারে Enter দিলে পাঠায়, Shift+Enter নতুন লাইন
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); $("#composer").requestSubmit(); }
+});
+setInterval(() => { if (state && !$("#screen-chat").hidden) header(); }, 60000);
+
+/* ---------- সেটিংস ---------- */
+function renderMemory() {
+  const list = $("#memory");
+  list.replaceChildren();
+  const labels = { user: "আপনার কথা", companion: "সঙ্গীর কথা", shared: "একসাথের স্মৃতি", today: "সাম্প্রতিক" };
+  const items = [...state.memory, ...state.today];
+  if (!items.length) list.append(el("li", "hint", "এখনো কিছু মনে রাখা হয়নি।"));
+  for (const item of items) {
+    const li = el("li");
+    const input = el("input");
+    input.value = item.text;
+    input.setAttribute("aria-label", labels[item.kind]);
+    input.addEventListener("change", () => { item.text = input.value.trim().slice(0, 200) || item.text; input.value = item.text; persist(); });
+    const del = el("button", "", "মুছুন");
+    del.addEventListener("click", () => {
+      state.memory = state.memory.filter((m) => m !== item);
+      state.today = state.today.filter((m) => m !== item);
+      persist(); renderMemory();
+    });
+    li.append(el("span", "kind", labels[item.kind]), input, del);
+    list.append(li);
+  }
+}
+
+async function renderModels() {
+  const select = $("#set-model");
+  const current = state.settings.model;
+  const fill = (models) => {
+    select.replaceChildren(new Option("যেকোনো ফ্রি মডেল (এলোমেলো)", "openrouter/free"), ...models.map((m) => new Option(m.name, m.id)));
+    if (current !== "openrouter/free" && !models.some((m) => m.id === current)) select.append(new Option(current, current));
+    select.value = current;
+  };
+  fill([]);
+  try { fill(await ai.freeModels()); } catch { /* তালিকা না এলে আগের পছন্দ থাকে */ }
+}
+
+$("#open-settings").addEventListener("click", () => {
+  $("#set-romance").checked = state.settings.romance;
+  $("#set-sulk").checked = state.settings.sulk;
+  $("#usage").textContent = `আজ এই ডিভাইস থেকে অনুরোধ: ${state.usage.day === new Date().toISOString().slice(0, 10) ? state.usage.count : 0}`;
+  renderMemory();
+  renderModels();
+  $("#settings").showModal();
+});
+$("#close-settings").addEventListener("click", () => $("#settings").close());
+$("#set-romance").addEventListener("change", (e) => { state.settings.romance = e.target.checked; persist(); });
+$("#set-sulk").addEventListener("change", (e) => { state.settings.sulk = e.target.checked; persist(); });
+$("#set-model").addEventListener("change", (e) => { state.settings.model = e.target.value; persist(); });
+$("#reconnect").addEventListener("click", () => { $("#settings").close(); openConnect(); });
+$("#lock").addEventListener("click", async () => { await persist(); location.reload(); });
+$("#export").addEventListener("click", async () => {
+  const url = URL.createObjectURL(new Blob([await store.backup(session, state)], { type: "application/json" }));
+  const a = el("a");
+  a.href = url;
+  a.download = `adda-backup-${dhakaNow().day}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+boot();
