@@ -3,7 +3,7 @@ export const CONFIG = {
   appName: "আড্ডা",
   defaultModel: "auto",
   // "auto" হলে এই ক্রমে চেষ্টা হয়। মডেল বন্ধ হয়ে গেলে এখানে বদলান।
-  autoModels: ["google/gemma-4-31b-it:free", "z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free"],
+  autoModels: ["google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"],
   // রং বদলাতে শুধু এই মানগুলো পাল্টান
   theme: {
     "--indigo": "#232a5c",
