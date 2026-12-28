@@ -4,6 +4,8 @@ export const CONFIG = {
   defaultModel: "auto",
   // "auto" হলে এই ক্রমে চেষ্টা হয়। মডেল বন্ধ হয়ে গেলে এখানে বদলান।
   autoModels: ["google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"],
+  // পেইড মডেল: ব্যবহারকারী নিজে বেছে নিলে তবেই ব্যবহার হয়, খরচ তার ক্রেডিট থেকে
+  paidModels: ["google/gemini-3.8-flash", "google/gemini-3.1-flash-lite"],
   // রং বদলাতে শুধু এই মানগুলো পাল্টান
   theme: {
     "--indigo": "#232a5c",

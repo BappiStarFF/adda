@@ -1,7 +1,8 @@
 import { CONFIG } from "./config.js";
 import * as store from "./store.js";
 import * as ai from "./ai.js";
-import { createCompanion, routine, dhakaNow, phaseOf, buildSystemPrompt, parseReply, applyMemory, isCrisis, isBadReply } from "./companion.js";
+import { parseGlossary, exactPhrase, translatorMessages, viaGoogle } from "./translate.js";
+import { createCompanion, routine, dhakaNow, phaseOf, buildSystemPrompt, parseReply, applyMemory, isCrisis, isBadReply, replyLanguage, addressForm } from "./companion.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -161,6 +162,31 @@ function render() {
   if (state.messages.at(-1)?.r === "u" && !busy) addNote("শেষ মেসেজের উত্তর আসেনি।", true);
 }
 
+const engine = () => state.settings.translate || "ai";
+const modelList = (chosen) => !chosen || chosen === "auto" || chosen === "openrouter/free" ? [...CONFIG.autoModels] : [chosen];
+
+// ইংরেজি উত্তর পর্দায় যাওয়ার আগে বাংলায় রূপান্তর
+async function toBangla(mine, english, lang) {
+  const glossary = parseGlossary(mine.settings.glossary);
+  if (engine() === "google") {
+    if (!mine.googleKey) throw new ai.AIError("সেটিংসে Google Translate key দিন, অথবা রূপান্তরের অন্য উপায় বেছে নিন।");
+    return exactPhrase(english, glossary) || viaGoogle(english, mine.googleKey, glossary);
+  }
+  // বাংলা অক্ষরে লেখা এন্ট্রি বাংলার জন্য, ইংরেজি অক্ষরে লেখা এন্ট্রি Banglish-এর জন্য
+  const exact = exactPhrase(english, glossary);
+  if (exact && /[\u0980-\u09FF]/.test(exact) === (lang === "bn")) return exact;
+  const userText = mine.messages.at(-1).c;
+  let list = modelList(mine.settings.trModel);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    mine.usage.count++;
+    const raw = await ai.chat({ apiKey: mine.apiKey, models: list, messages: translatorMessages(english, { glossary, form: addressForm(mine.messages), lang, userText }) });
+    const { text } = parseReply(raw);
+    if (!isBadReply(text, mine.messages, lang)) return text;
+    if (list.length > 1) list = [...list.slice(1), list[0]];
+  }
+  throw new ai.AIError("বাংলায় ঠিকমতো রূপান্তর করা গেল না। আবার চেষ্টা করুন।");
+}
+
 async function reply() {
   if (busy || state.underage || state.messages.at(-1)?.r !== "u") return;
   busy = true;
@@ -170,26 +196,29 @@ async function reply() {
   typing.scrollIntoView({ block: "end" });
   const mine = state;
   try {
+    const lang = replyLanguage(mine.messages);
+    const translating = engine() !== "off" && lang !== "en";
+    const draftLang = translating ? "en" : undefined;
     const messages = [
-      { role: "system", content: buildSystemPrompt(mine) },
-      ...mine.messages.slice(-20).map((m) => ({ role: m.r === "u" ? "user" : "assistant", content: m.c }))
+      { role: "system", content: buildSystemPrompt(mine, new Date(), draftLang) },
+      ...mine.messages.slice(-20).map((m) => ({ role: m.r === "u" ? "user" : "assistant", content: (translating && m.en) || m.c }))
     ];
     const day = new Date().toISOString().slice(0, 10);
     if (mine.usage.day !== day) mine.usage = { day, count: 0 };
     mine.usage.count++;
     // ভাঙা উত্তর এলে পরের মডেল দিয়ে আরেকবার চেষ্টা
-    const chosen = mine.settings.model;
-    let list = chosen === "auto" || chosen === "openrouter/free" ? [...CONFIG.autoModels] : [chosen];
+    let list = modelList(mine.settings.model);
     let text = "", mem = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) mine.usage.count++;
       ({ text, mem } = parseReply(await ai.chat({ apiKey: mine.apiKey, models: list, messages })));
-      if (!isBadReply(text, mine.messages)) break;
+      if (!isBadReply(text, mine.messages, draftLang)) break;
       text = "";
       if (list.length > 1) list = [...list.slice(1), list[0]];
     }
     if (!text) throw new ai.AIError("ঠিকঠাক উত্তর পাওয়া গেল না। আবার চেষ্টা করুন বা সেটিংস থেকে মডেল বদলান।");
     const message = { r: "a", c: text, t: Date.now() };
+    if (translating) { message.en = text; message.c = await toBangla(mine, text, lang); }
     mine.messages.push(message);
     mine.messages = mine.messages.slice(-3000);
     applyMemory(mine, mem);
@@ -265,19 +294,30 @@ function renderMemory() {
 async function renderModels() {
   const select = $("#set-model");
   const current = state.settings.model === "openrouter/free" ? "auto" : state.settings.model;
-  const fill = (models) => {
-    select.replaceChildren(new Option("স্বয়ংক্রিয় (বাংলার জন্য প্রস্তাবিত)", "auto"), ...models.map((m) => new Option(m.name, m.id)));
-    if (current !== "auto" && !models.some((m) => m.id === current)) select.append(new Option(current, current));
+  const fill = ({ free, paid }) => {
+    const group = (label, options) => { const g = el("optgroup"); g.label = label; g.append(...options); return g; };
+    select.replaceChildren(new Option("স্বয়ংক্রিয় (ফ্রি)", "auto"));
+    if (paid.length) select.append(group("পেইড: আপনার ক্রেডিট থেকে কাটবে", paid.map((m) => new Option(`${m.name}, ১০০০ মেসেজে প্রায় $${m.per1000.toFixed(2)}`, m.id))));
+    if (free.length) select.append(group("ফ্রি", free.map((m) => new Option(m.name, m.id))));
+    if (![...select.options].some((o) => o.value === current)) select.append(new Option(current, current));
     select.value = current;
+    const tr = $("#set-tr-model");
+    tr.replaceChildren(...[...select.children].map((n) => n.cloneNode(true)));
+    const chosen = state.settings.trModel || "auto";
+    if (![...tr.options].some((o) => o.value === chosen)) tr.append(new Option(chosen, chosen));
+    tr.value = chosen;
   };
-  fill([]);
-  try { fill(await ai.freeModels()); } catch { /* তালিকা না এলে আগের পছন্দ থাকে */ }
+  fill({ free: [], paid: [] });
+  try { fill(await ai.listModels(CONFIG.paidModels)); } catch { /* তালিকা না এলে আগের পছন্দ থাকে */ }
 }
 
 $("#open-settings").addEventListener("click", () => {
   $("#set-romance").checked = state.settings.romance;
   $("#set-sulk").checked = state.settings.sulk;
   $("#usage").textContent = `আজ এই ডিভাইস থেকে অনুরোধ: ${state.usage.day === new Date().toISOString().slice(0, 10) ? state.usage.count : 0}`;
+  $("#set-translate").value = engine();
+  $("#set-gkey").value = state.googleKey || "";
+  $("#set-glossary").value = state.settings.glossary || "";
   renderMemory();
   renderModels();
   $("#settings").showModal();
@@ -285,7 +325,21 @@ $("#open-settings").addEventListener("click", () => {
 $("#close-settings").addEventListener("click", () => $("#settings").close());
 $("#set-romance").addEventListener("change", (e) => { state.settings.romance = e.target.checked; persist(); });
 $("#set-sulk").addEventListener("change", (e) => { state.settings.sulk = e.target.checked; persist(); });
-$("#set-model").addEventListener("change", (e) => { state.settings.model = e.target.value; persist(); });
+$("#set-model").addEventListener("change", (e) => {
+  const id = e.target.value;
+  if (id !== "auto" && !id.endsWith(":free") && !confirm("এটি পেইড মডেল। প্রতিটি মেসেজে আপনার OpenRouter ক্রেডিট থেকে টাকা কাটবে। বেছে নেবেন?")) { e.target.value = state.settings.model; return; }
+  state.settings.model = id;
+  persist();
+});
+$("#set-translate").addEventListener("change", (e) => { state.settings.translate = e.target.value; persist(); });
+$("#set-gkey").addEventListener("change", (e) => { state.googleKey = e.target.value.trim(); persist(); });
+$("#set-glossary").addEventListener("input", (e) => { state.settings.glossary = e.target.value.slice(0, 5000); persist(); });
+$("#set-tr-model").addEventListener("change", (e) => {
+  const id = e.target.value;
+  if (id !== "auto" && !id.endsWith(":free") && !confirm("এটি পেইড মডেল। আপনার OpenRouter ক্রেডিট থেকে টাকা কাটবে। বেছে নেবেন?")) { e.target.value = state.settings.trModel || "auto"; return; }
+  state.settings.trModel = id;
+  persist();
+});
 $("#reconnect").addEventListener("click", () => { $("#settings").close(); openConnect(); });
 $("#lock").addEventListener("click", async () => { await persist(); location.reload(); });
 $("#export").addEventListener("click", async () => {

@@ -33,10 +33,14 @@ export async function finishLogin() {
   return data.key;
 }
 
-export async function freeModels() {
+export async function listModels(paidIds) {
   const res = await fetch(`${BASE}/models`);
   const { data } = await res.json();
-  return data.filter((m) => m.id.endsWith(":free")).map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const free = data.filter((m) => m.id.endsWith(":free")).map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name));
+  // আনুমানিক খরচ: প্রতি মেসেজে ২০০০ ইনপুট ও ২০০ আউটপুট টোকেন ধরে, ১০০০ মেসেজের হিসাব
+  const paid = paidIds.map((id) => data.find((m) => m.id === id)).filter(Boolean)
+    .map((m) => ({ id: m.id, name: m.name, per1000: (Number(m.pricing?.prompt) * 2000 + Number(m.pricing?.completion) * 200) * 1000 }));
+  return { free, paid };
 }
 
 export class AIError extends Error {}
@@ -50,7 +54,7 @@ export async function chat({ apiKey, models, messages }) {
       method: "POST",
       signal: abort.signal,
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "Adda" },
-      body: JSON.stringify({ models, messages, temperature: 0.6, max_tokens: 1500, reasoning: { exclude: true } })
+      body: JSON.stringify({ models, messages, temperature: 0.6, max_tokens: 1500, reasoning: { exclude: true, ...(models.every((m) => m.endsWith(":free")) ? {} : { effort: "low" }) } })
     });
     data = await res.json().catch(() => ({}));
   } catch {
@@ -63,7 +67,7 @@ export async function chat({ apiKey, models, messages }) {
   if (!res.ok || data.error) {
     if (/data policy|privacy/i.test(detail)) throw new AIError("আপনার গোপনীয়তা সেটিংসে কোনো ফ্রি মডেল মিলছে না। openrouter.ai/settings/privacy দেখুন, অথবা অন্য মডেল বেছে নিন।");
     if (code === 401) throw new AIError("সংযোগটি আর কাজ করছে না। সেটিংস থেকে আবার যুক্ত করুন।");
-    if (code === 402) throw new AIError("এই মডেলের জন্য ক্রেডিট লাগছে। সেটিংস থেকে ফ্রি মডেল বেছে নিন।");
+    if (code === 402) throw new AIError("OpenRouter-এ ক্রেডিট নেই বা শেষ। ক্রেডিট যোগ করুন, অথবা সেটিংস থেকে স্বয়ংক্রিয় (ফ্রি) বেছে নিন।");
     if (code === 429) throw new AIError("এখন সীমা শেষ বা মডেল ব্যস্ত। একটু পরে চেষ্টা করুন, অথবা অন্য মডেল বেছে নিন।");
     throw new AIError("এই মডেল এখন উত্তর দিচ্ছে না। অন্য মডেল বেছে নিন বা পরে চেষ্টা করুন।");
   }

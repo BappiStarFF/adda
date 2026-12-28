@@ -61,7 +61,7 @@ export async function unlock(pin) {
 }
 
 // ব্যাকআপে API key রাখা হয় না
-export const backup = async (session, state) => JSON.stringify(await seal(session, { ...state, apiKey: "" }));
+export const backup = async (session, state) => JSON.stringify(await seal(session, { ...state, apiKey: "", googleKey: "" }));
 
 export async function restore(fileText, pin) {
   const record = JSON.parse(fileText);

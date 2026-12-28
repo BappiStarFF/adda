@@ -151,7 +151,7 @@ export function addressForm(messages) {
 
 const LANG_RULE = {
   bn: "Write ONLY in natural Bangladeshi Bangla, in Bangla script.",
-  banglish: "Write ONLY in natural Bangladeshi Banglish (Bangla words typed in English letters, like how people in Dhaka text). Understand common Banglish words: valo/bhalo = good/fine, kmn/kemon = how, achen/acho/achi = are/am, khobor = news, ghum = sleep, korchen/korcho/korchi = doing, basay = at home, aj/ajke = today, kisu/kichu = something, hoise/hoyeche = happened, valo lagche na = feeling low. This is NOT Hindi/Urdu: never use Hindi words like hai, kya, nahi, nahin, mene, phir, raha, rahi, hoon, kyun, kaise, mujhe, mera, aapka.",
+  banglish: "Write ONLY in natural Bangladeshi Banglish (Bangla words typed in English letters, like how people in Dhaka text). This is NOT Hindi/Urdu: never use Hindi words like hai, kya, nahi, nahin, mene, phir, raha, rahi, hoon, kyun, kaise, mujhe, mera, aapka.",
   en: "Write ONLY in natural, casual English as a young Bangladeshi would text."
 };
 
@@ -168,7 +168,7 @@ const EXAMPLES = {
   }
 };
 
-export function buildSystemPrompt(state, date = new Date()) {
+export function buildSystemPrompt(state, date = new Date(), forceLang) {
   const { profile, companion: c, settings, memory, today, messages } = state;
   const now = dhakaNow(date);
   const act = routine(c, date);
@@ -177,20 +177,20 @@ export function buildSystemPrompt(state, date = new Date()) {
   const prev = users.length > 1 ? users.at(-2) : null;
   const gapH = prev ? (last.t - prev.t) / HOUR : 0;
   const crisis = state.crisisAt && date.getTime() - state.crisisAt < 24 * HOUR;
-  const lang = replyLanguage(messages), form = addressForm(messages);
+  const lang = forceLang || replyLanguage(messages), form = addressForm(messages);
   const facts = (kind) => memory.filter((m) => m.kind === kind).slice(-30).map((m) => `- [${m.id}] ${m.text}`).join("\n") || "- none";
   const todays = today.filter((t) => date.getTime() - t.t < 36 * HOUR).map((t) => `- [${t.id}] ${t.text}`).join("\n") || "- none";
-  const pronounRule = lang === "en"
+  const langRuleExtra = lang === "en"
     ? "Do NOT mix Bangla pronouns like 'apni' or 'tumi' into English sentences."
-    : `Address the user with "${form}" (${form === "apni" ? "polite 'apni'" : "warm 'tumi'"}) consistently.`;
+    : `Address the user with "${form}" consistently.\nTo say take care or goodbye use ${lang === "bn" ? '"ভালো থেকো/ভালো থাকবেন"' : '"bhalo theko / bhalo thakben"'}. For sleep: ${lang === "bn" ? '"ঘুমিয়ে পড়ো/ঘুমিয়ে পড়ুন"' : '"ghumiye poro / ghumiye porun"'}. "bhalo koro" is wrong. If the user questions your wording, admit the mistake briefly and correct it; do not defend it.`;
 
   return `You are ${c.nameEn} (${c.nameBn}), a ${c.age}-year-old ${c.gender} from ${c.home}, Bangladesh, chatting by text with ${profile.name}.
 
 LANGUAGE (most important)
 ${LANG_RULE[lang]}
-${pronounRule}
+${langRuleExtra}
 Reply directly to what the user just said, in ONE or TWO short, simple, natural sentences like a real chat message.
-NEVER repeat a question you already asked. If the user already said how they are (e.g., "valo", "bhalo", "alhamdulillah", "good", "fine"), NEVER ask "kemon achen?" or "how are you?" again — react warmly and move the conversation forward.
+NEVER repeat a question you already asked. If the user already said how they are (e.g., "valo", "bhalo", "alhamdulillah", "good", "fine"), NEVER ask "how are you?" or "kemon achen?" again — react warmly and move the conversation forward.
 No markdown, no lists, at most one emoji. Never comment on your own messages.
 Understand shorthand: 143 = I love you, w8 = wait, bsl = Barishal, dhk = Dhaka, ctg = Chattogram, syl = Sylhet, raj = Rajshahi, khl = Khulna, sci = science.
 
@@ -226,11 +226,12 @@ After your message, only if something new is worth remembering, add one line:
 }
 
 // ভাঙা বা ভুল ভাষার উত্তর পর্দায় যাওয়ার আগে আটকানো
-export function isBadReply(text, messages) {
-  const lang = replyLanguage(messages);
+export function isBadReply(text, messages, forceLang) {
+  const lang = forceLang || replyLanguage(messages);
   const asked = /(\bai\b|\bbot\b|robot|real|human|manush|manus|মানুষ|বট|রোবট|এআই)/i.test(messages.at(-1)?.c || "");
   if (!text || text.length > 450) return true;
   if (/[\u0900-\u097F\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF]/.test(text.replace(/[\u0964\u0965]/g, ""))) return true;
+  if (/bhalo koro\b|ভালো করো[।!]/i.test(text) && !/["'“]/.test(text)) return true;
   if (/\*\*|^#|am i being|as an ai|language model/i.test(text)) return true;
   if (!asked && (/\bAI\b/.test(text) || /(এআই|companion|কম্প্যানিয়ন|artificial intelligence|i am an ai)/i.test(text))) return true;
   const bangla = (text.match(/[\u0980-\u09FF]/g) || []).length;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://openrouter.ai; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://openrouter.ai https://translation.googleapis.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#232a5c">
 <title>আড্ডা: AI সঙ্গী</title>
@@ -103,6 +103,13 @@
   <p class="hint">উত্তর অদ্ভুত লাগলে এখান থেকে অন্য মডেল বেছে দেখুন।</p>
   <p class="hint" id="usage"></p>
   <button id="reconnect">OpenRouter আবার যুক্ত করুন</button>
+
+  <h3>বাংলায় রূপান্তর</h3>
+  <p class="hint">সঙ্গী আগে ইংরেজিতে ভাববে, তারপর বাংলা বা Banglish-এ রূপান্তর হবে। ইংরেজি মেসেজের উত্তর ইংরেজিতেই থাকবে।</p>
+  <label>উপায়<select id="set-translate"><option value="ai">AI দিয়ে কথ্য ভাষায়</option><option value="google">Google Translate (নিজের key লাগবে)</option><option value="off">বন্ধ</option></select></label>
+  <label>রূপান্তরের AI মডেল<select id="set-tr-model"></select></label>
+  <label>Google Cloud Translation key<input id="set-gkey" type="password" autocomplete="off"></label>
+  <label>আমার শব্দকোষ (প্রতি লাইনে: english = বাংলা)<textarea id="set-glossary" rows="5" placeholder="take care = ভালো থেকো&#10;hang out = আড্ডা দেওয়া"></textarea></label>
 
   <h3>সঙ্গী যা মনে রেখেছে</h3>
   <p class="hint">লেখা বদলাতে ক্লিক করে সম্পাদনা করুন।</p>
