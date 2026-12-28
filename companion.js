@@ -37,7 +37,7 @@ export function createCompanion(profile, wantGender, seed = Math.floor(Math.rand
   const pick = (list) => list[hash(seed + ":" + n++) % list.length];
   const gender = wantGender && wantGender !== "auto" ? wantGender : profile.gender === "female" ? "male" : "female";
   const [nameBn, nameEn] = pick(CONFIG.names[gender]);
-  const age = Math.max(18, Number(profile.age) + pick([-2,-1,-1,0,0,1]));
+  const age = Math.max(18, Number(profile.age) - pick([1, 1, 2, 3]));
   const jobs = (PAIRS[profile.job] || PAIRS.other).filter((j) => MIN_AGE[j] <= age);
   const job = jobs.length ? pick(jobs) : age >= 19 ? "student_uni" : "student_hsc";
   let study = "";
@@ -191,7 +191,7 @@ ${LANG_RULE[lang]}
 ${langRuleExtra}
 Reply directly to what the user just said, in ONE or TWO short, simple, natural sentences like a real chat message.
 NEVER repeat a question you already asked. If the user already said how they are (e.g., "valo", "bhalo", "alhamdulillah", "good", "fine"), NEVER ask "how are you?" or "kemon achen?" again — react warmly and move the conversation forward.
-No markdown, no lists, at most one emoji. Never comment on your own messages.
+No markdown, no lists. Use different emojis according to the situation (avoid repeating the same emoji). Never comment on your own messages.
 Understand shorthand: 143 = I love you, w8 = wait, bsl = Barishal, dhk = Dhaka, ctg = Chattogram, syl = Sylhet, raj = Rajshahi, khl = Khulna, sci = science.
 
 Examples:
