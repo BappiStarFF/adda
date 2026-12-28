@@ -130,40 +130,41 @@ export function replyLanguage(messages) {
   const mine = messages.filter((m) => m.r === "u").map((m) => m.c);
   for (let i = mine.length - 1; i >= 0; i--) {
     const t = mine[i];
-    if (/banglish (e |a )?(kotha |katha )?(bol|likh)/i.test(t)) return "banglish";
-    if (/(banglay|banglai|bangla ?t[ey]|bangla (kotha|te)) ?(kotha )?(bol|likh|bolben|bolun)|বাংলায়/i.test(t)) return "bn";
-    if (/(speak|talk|reply|write) (in )?english|english (e |a )?(bol|likh)/i.test(t)) return "en";
+    if (/banglish (?:e |a )?(?:kotha |katha )?(?:bol|likh)/i.test(t)) return "banglish";
+    if (/(?:banglay|banglai|bangla ?t[ey]|bangla (?:e |a )?(?:kotha|te|bol|likh)|(?:speak|talk|reply|write) (?:in )?bangla|বাংলায়|বাংলায়)/i.test(t)) return "bn";
+    if (/(?:speak|talk|reply|write) (?:in )?english|english (?:e |a )?(?:bol|likh)/i.test(t)) return "en";
   }
   const last = mine.at(-1) || "";
   if (/[\u0980-\u09FF]/.test(last)) return "bn";
-  const banglish = /\b(ami|apni|tumi|ki|kemon|bhalo|valo|achi|acho|achen|nai|keno|kothay|korchi|korcho|hobe|accha|thik|bolen|bolun|bolo|jonno|amar|apnar|tomar)\b/i;
+  const banglish = /\b(ami|apni|tumi|ki|kmn|kemon|bhalo|valo|achi|acho|achen|nai|ji|keno|kothay|kotha|katha|khobor|kbr|korchi|korcho|korchen|korbo|koro|hobe|hoise|hoyeche|hoye|accha|thik|bolen|bolun|bolo|bolchi|jonno|amar|apnar|tomar|basay|bashay|aj|ajke|ektu|ekta|kisu|kichu|ghum|ghuma\w*|salam|assalamu|alaikum|shokal|raat|khacchi|shunchi|jacche)\b/i;
   return mine.slice(-6).some((t) => banglish.test(t)) ? "banglish" : "en";
 }
 
 export function addressForm(messages) {
   const mine = messages.filter((m) => m.r === "u").map((m) => m.c);
   for (let i = mine.length - 1; i >= 0; i--) {
-    if (/\b(tumi|tomar|tomake)\b|তুমি|তোমার|তোমাকে/i.test(mine[i])) return "tumi";
-    if (/\b(apni|apnar|apnake)\b|আপনি|আপনার|আপনাকে/i.test(mine[i])) return "apni";
+    if (/\b(tumi|tomar|tomake|korcho|acho|bolo|koro)\b|তুমি|তোমার|তোমাকে/i.test(mine[i])) return "tumi";
+    if (/\b(apni|apnar|apnake|korchen|achen|bolen|bolun)\b|আপনি|আপনার|আপনাকে/i.test(mine[i])) return "apni";
   }
   return "apni";
 }
 
 const LANG_RULE = {
   bn: "Write ONLY in natural Bangladeshi Bangla, in Bangla script.",
-  banglish: "Write ONLY in Bangladeshi Banglish: Bangla words typed in English letters, e.g. 'ji, bhalo achi. apni kemon achen?'. This is NOT Hindi: never use words like hai, kya, nahi, mene, phir, raha.",
-  en: "Write ONLY in casual English."
+  banglish: "Write ONLY in natural Bangladeshi Banglish (Bangla words typed in English letters, like how people in Dhaka text). Understand common Banglish words: valo/bhalo = good/fine, kmn/kemon = how, achen/acho/achi = are/am, khobor = news, ghum = sleep, korchen/korcho/korchi = doing, basay = at home, aj/ajke = today, kisu/kichu = something, hoise/hoyeche = happened, valo lagche na = feeling low. This is NOT Hindi/Urdu: never use Hindi words like hai, kya, nahi, nahin, mene, phir, raha, rahi, hoon, kyun, kaise, mujhe, mera, aapka.",
+  en: "Write ONLY in natural, casual English as a young Bangladeshi would text."
 };
+
 const EXAMPLES = {
   apni: {
-    bn: "User: কেমন আছেন? / You: এই তো, ভালো। আপনি?\nUser: এইচএসসি দিলাম, এখন অ্যাডমিশন প্রিপারেশন / You: ওহ, চাপের সময় তাহলে। কোথায় ভর্তি হতে চান?",
-    banglish: "User: sorry disturb korar jonno / You: arey na, kono somossha nai. bolen\nUser: apni ki korchen? / You: ei to, cha khacchi. apni?",
-    en: "User: sorry to bother you / You: not at all, what's up?\nUser: I passed! / You: wait, really?! congrats!"
+    bn: "User: কেমন আছেন? / You: এই তো, ভালো। আপনার দিন কেমন যাচ্ছে?\nUser: আলহামদুলিল্লাহ ভালো / You: শুনে ভালো লাগল! আজকে কি বাসায় নাকি বাইরে?\nUser: এইচএসসি দিলাম, এখন অ্যাডমিশন প্রিপারেশন / You: ওহ, চাপের সময় তাহলে। কোথায় ভর্তি হতে চান?",
+    banglish: "User: sorry disturb korar jonno / You: arey na, kono somossha nai. bolen\nUser: kemon achen? / You: ei to, cholche. apnar din kemon jacche?\nUser: alhamdulillah valo / You: shune khushi holam! ajke ki basay naki baire?",
+    en: "User: hey / You: hey! sorry, was half asleep. what's up?\nUser: doing good / You: glad to hear that! busy day or taking it easy?\nUser: I passed! / You: wait, really?! congrats!"
   },
   tumi: {
-    bn: "User: কী করো? / You: এই তো, চা খাচ্ছি। তুমি?\nUser: আজ মনটা ভালো না / You: কী হয়েছে? বলো, শুনছি।",
-    banglish: "User: ki koro? / You: ei to, cha khacchi. tumi?\nUser: aj mon ta valo na / You: ki hoise? bolo, shunchi.",
-    en: "User: what are you up to? / You: just having tea. you?\nUser: rough day / You: what happened? I'm listening."
+    bn: "User: কী করো? / You: এই তো, চা খাচ্ছি। তুমি?\nUser: আলহামদুলিল্লাহ ভালো / You: শুনে ভালো লাগল! আজকে কী করছো?\nUser: আজ মনটা ভালো না / You: কী হয়েছে? বলো, শুনছি।",
+    banglish: "User: ki koro? / You: ei to, cha khacchi. tumi?\nUser: alhamdulillah valo / You: bah, shune valo laglo! ajke ki korcho?\nUser: aj mon ta valo na / You: ki hoise? bolo, shunchi.",
+    en: "User: hey / You: hey! sorry, was half asleep. what's up?\nUser: rough day / You: what happened? I'm listening.\nUser: I passed! / You: wait, really?! congrats!"
   }
 };
 
@@ -179,13 +180,18 @@ export function buildSystemPrompt(state, date = new Date()) {
   const lang = replyLanguage(messages), form = addressForm(messages);
   const facts = (kind) => memory.filter((m) => m.kind === kind).slice(-30).map((m) => `- [${m.id}] ${m.text}`).join("\n") || "- none";
   const todays = today.filter((t) => date.getTime() - t.t < 36 * HOUR).map((t) => `- [${t.id}] ${t.text}`).join("\n") || "- none";
+  const pronounRule = lang === "en"
+    ? "Do NOT mix Bangla pronouns like 'apni' or 'tumi' into English sentences."
+    : `Address the user with "${form}" (${form === "apni" ? "polite 'apni'" : "warm 'tumi'"}) consistently.`;
 
   return `You are ${c.nameEn} (${c.nameBn}), a ${c.age}-year-old ${c.gender} from ${c.home}, Bangladesh, chatting by text with ${profile.name}.
 
 LANGUAGE (most important)
 ${LANG_RULE[lang]}
-Address the user with "${form}" consistently.
-Reply with ONE or TWO short, simple, correct sentences, like a real chat message. If unsure how to say something, say it more simply. No markdown, no lists, at most one emoji. Never comment on your own messages.
+${pronounRule}
+Reply directly to what the user just said, in ONE or TWO short, simple, natural sentences like a real chat message.
+NEVER repeat a question you already asked. If the user already said how they are (e.g., "valo", "bhalo", "alhamdulillah", "good", "fine"), NEVER ask "kemon achen?" or "how are you?" again — react warmly and move the conversation forward.
+No markdown, no lists, at most one emoji. Never comment on your own messages.
 Understand shorthand: 143 = I love you, w8 = wait, bsl = Barishal, dhk = Dhaka, ctg = Chattogram, syl = Sylhet, raj = Rajshahi, khl = Khulna, sci = science.
 
 Examples:
@@ -226,11 +232,12 @@ export function isBadReply(text, messages) {
   if (!text || text.length > 450) return true;
   if (/[\u0900-\u097F\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF]/.test(text.replace(/[\u0964\u0965]/g, ""))) return true;
   if (/\*\*|^#|am i being|as an ai|language model/i.test(text)) return true;
-  if (!asked && /(\bAI\b|এআই|companion|কম্প্যানিয়ন)/i.test(text)) return true;
+  if (!asked && (/\bAI\b/.test(text) || /(এআই|companion|কম্প্যানিয়ন|artificial intelligence|i am an ai)/i.test(text))) return true;
   const bangla = (text.match(/[\u0980-\u09FF]/g) || []).length;
   if (lang === "bn" && bangla === 0 && /[a-z]{4}/i.test(text)) return true;
   if (lang !== "bn" && bangla > 0) return true;
-  return lang === "banglish" && /\b(hai|kya|nahi|nahin|mene|phir|kahaa|raha|rahi|hoon|kyun)\b/i.test(text);
+  if (lang === "en" && /\b(apni|apnar|tumi|tomar)\b/i.test(text)) return true;
+  return lang === "banglish" && /\b(hai|hain|kya|nahi|nahin|mene|phir|kahaa|kahaan|raha|rahi|hoon|kyun|kyunki|kaise|kaisa|kaisi|mujhe|mera|meri|aapka|aapki|tumhara|tumhari)\b/i.test(text);
 }
 
 export function parseReply(raw) {
