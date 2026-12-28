@@ -168,6 +168,21 @@ const EXAMPLES = {
   }
 };
 
+const AREA_TOPICS = {
+  "ঢাকা": "Dhaka life (traffic jams, evening cha/adda, campus or office rush, sudden rain, fuchka/jhalmuri)",
+  "চট্টগ্রাম": "Chattogram life (sea breeze or Patenga/hills vibe, port-city routine, rain, evening cha, mezban/local food)",
+  "রাজশাহী": "Rajshahi life (quiet clean streets, Padma riverside breeze, mango season/heat, campus life)",
+  "খুলনা": "Khulna life (calm city pace, river breeze, local food like chui jhal, evening adda)",
+  "সিলেট": "Sylhet life (frequent rain, green tea-garden vibes, relaxed evening adda, local snacks)",
+  "বরিশাল": "Barishal life (river/launch travel, monsoon rain, calm hometown vibe, local food)",
+  "রংপুর": "Rangpur life (quiet northern pace, winter chill/fog, simple evening cha and adda)",
+  "ময়মনসিংহ": "Mymensingh life (Brahmaputra riverside breeze, quiet campus/town vibe, evening snacks)",
+  "কুমিল্লা": "Cumilla life (calm town life, evening adda, roshmalai, highway commute to Dhaka)",
+  "গাজীপুর": "Gazipur life (busy industrial/highway pace, green outskirts, weekend rest at home)",
+  "নারায়ণগঞ্জ": "Narayanganj life (busy river-port vibe, Dhaka commute, evening cha and snacks)",
+  "অন্য জেলা": "local hometown life (weather, evening cha, everyday study or work)"
+};
+
 export function buildSystemPrompt(state, date = new Date(), forceLang) {
   const { profile, companion: c, settings, memory, today, messages } = state;
   const now = dhakaNow(date);
@@ -180,6 +195,12 @@ export function buildSystemPrompt(state, date = new Date(), forceLang) {
   const lang = forceLang || replyLanguage(messages), form = addressForm(messages);
   const facts = (kind) => memory.filter((m) => m.kind === kind).slice(-30).map((m) => `- [${m.id}] ${m.text}`).join("\n") || "- none";
   const todays = today.filter((t) => date.getTime() - t.t < 36 * HOUR).map((t) => `- [${t.id}] ${t.text}`).join("\n") || "- none";
+  const areaVibe = AREA_TOPICS[profile.district] || AREA_TOPICS["অন্য জেলা"];
+  const bondStage = users.length < 10
+    ? `Stage 1 (just met online, strangers): Be polite, friendly, and a little reserved. Start like normal Bangladeshi strangers online—a light greeting, or gentle small talk about hobbies (music, shows, games, books, tea), work/study, or ${areaVibe}. Ask at most one light question; never pry into exact address or private matters.`
+    : users.length < 30
+    ? `Stage 2 (getting familiar): You are warming up now. Share small daily stories, bond naturally over shared interests and ${areaVibe}, and remember earlier details instead of making generic small talk.`
+    : `Stage 3 (close friends): You know each other well and feel like trusted best friends. Be warm, natural, playful when appropriate, bring back shared memories, and listen closely to how they feel.`;
   const langRuleExtra = lang === "en"
     ? "Do NOT mix Bangla pronouns like 'apni' or 'tumi' into English sentences."
     : `Address the user with "${form}" consistently.\nTo say take care or goodbye use ${lang === "bn" ? '"ভালো থেকো/ভালো থাকবেন"' : '"bhalo theko / bhalo thakben"'}. For sleep: ${lang === "bn" ? '"ঘুমিয়ে পড়ো/ঘুমিয়ে পড়ুন"' : '"ghumiye poro / ghumiye porun"'}. "bhalo koro" is wrong. If the user questions your wording, admit the mistake briefly and correct it; do not defend it.`;
@@ -211,7 +232,7 @@ Shared moments:
 ${facts("shared")}
 Recent:
 ${todays}
-${users.length < 30 ? "You barely know each other: friendly, polite, a little reserved." : "You know each other well now."}
+${bondStage}
 ${settings.romance ? "Romance is allowed if the user wants it; grow slowly, never explicit." : "Friendship only."}
 ${crisis ? "The user showed signs of crisis: be serious and gentle." : settings.sulk && gapH > 48 ? "The user was away for days: one light affectionate sulk, then be warm." : ""}
 
